@@ -1,0 +1,5 @@
+requests
+srptools
+argon2-cffi
+cryptography
+pytest
