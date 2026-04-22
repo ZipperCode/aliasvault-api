@@ -91,7 +91,7 @@ class AliasVaultAuth:
             },
             headers={
                 "Content-Type": "application/json",
-                "X-AliasVault-Client": CLIENT_HEADER,
+                "X-Ignore-Failure": "true",
             },
             timeout=30,
         )
@@ -104,6 +104,43 @@ class AliasVaultAuth:
         session["token_source"] = "refresh"
         self.store.save(session)
         return True
+
+    def check_status(self, base_url: str) -> dict[str, Any]:
+        headers = {
+            "Content-Type": "application/json",
+            "X-AliasVault-Client": CLIENT_HEADER,
+        }
+        session = self.store.load()
+        access_token = session.get("access_token")
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
+        response = self.transport.get(
+            self._build_url(base_url, "Auth/status"),
+            headers=headers,
+            timeout=30,
+        )
+        return self._read_json(response)
+
+    def logout(self) -> None:
+        session = self.store.load()
+        base_url = session.get("base_url")
+        access_token = session.get("access_token")
+        refresh_token = session.get("refresh_token")
+        if base_url and access_token and refresh_token:
+            try:
+                self.transport.post(
+                    self._build_url(base_url, "Auth/revoke-token"),
+                    json={"token": access_token, "refreshToken": refresh_token},
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {access_token}",
+                        "X-AliasVault-Client": CLIENT_HEADER,
+                    },
+                    timeout=30,
+                )
+            except requests.RequestException:
+                pass
+        self.store.save({})
 
     def _perform_login(
         self,
@@ -120,7 +157,7 @@ class AliasVaultAuth:
             encryption_type=login_response["encryptionType"],
             encryption_settings=login_response["encryptionSettings"],
         )
-        srp_identity = login_response.get("srpIdentity") or normalized_username
+        srp_identity = (login_response.get("srpIdentity") or normalized_username).strip().lower()
         context = SRPContext(
             srp_identity,
             password_hash_hex,
@@ -148,7 +185,6 @@ class AliasVaultAuth:
             },
             headers={
                 "Content-Type": "application/json",
-                "X-AliasVault-Client": CLIENT_HEADER,
             },
             timeout=30,
         )
@@ -173,7 +209,6 @@ class AliasVaultAuth:
             json={"username": username},
             headers={
                 "Content-Type": "application/json",
-                "X-AliasVault-Client": CLIENT_HEADER,
             },
             timeout=30,
         )

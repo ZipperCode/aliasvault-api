@@ -61,24 +61,19 @@ def test_client_retries_request_after_refresh() -> None:
     assert transport.calls[1][2]["headers"]["Authorization"] == "Bearer access-2"
 
 
-def test_client_retries_request_after_relogin_when_refresh_fails() -> None:
+def test_client_returns_401_when_refresh_fails() -> None:
     class FailingRefreshAuth(DummyAuth):
         def refresh_access_token(self) -> bool:
             self.refresh_calls += 1
             return False
 
-    transport = DummyTransport(
-        [
-            DummyResponse(401),
-            DummyResponse(200, {"ok": True}),
-        ]
-    )
+    transport = DummyTransport([DummyResponse(401)])
     auth = FailingRefreshAuth()
     client = ApiClient("https://example.com", auth, transport=transport)
 
     response = client.request("GET", "Email/1")
 
-    assert response.json() == {"ok": True}
+    assert response.status_code == 401
     assert auth.refresh_calls == 1
-    assert auth.login_calls == 1
-    assert transport.calls[1][2]["headers"]["Authorization"] == "Bearer access-3"
+    assert auth.login_calls == 0
+    assert len(transport.calls) == 1
